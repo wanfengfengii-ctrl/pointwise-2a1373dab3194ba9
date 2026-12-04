@@ -7,6 +7,8 @@ from threading import Thread
 import unittest
 
 from monitor.http_service import create_server
+from seat.service import create_seat_server
+from trial.seat_client import SeatClient
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / 'fixtures'
@@ -47,8 +49,8 @@ class Client:
 
 
 @contextmanager
-def serve(path):
-    with create_server(path) as server:
+def serve(path, seat_client=None):
+    with create_server(path, 0, seat_client) as server:
         worker = Thread(target=server.serve_forever, kwargs={'poll_interval': 0.02})
         worker.start()
         try:
@@ -56,6 +58,22 @@ def serve(path):
         finally:
             server.shutdown()
             worker.join()
+
+
+@contextmanager
+def serve_seat(path):
+    with create_seat_server(path) as server:
+        worker = Thread(target=server.serve_forever, kwargs={'poll_interval': 0.02})
+        worker.start()
+        try:
+            yield Client(server.server_port)
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def seat_link(port):
+    return SeatClient('127.0.0.1', port)
 
 
 class HTTPTestCase(unittest.TestCase):

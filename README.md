@@ -51,3 +51,35 @@ POST 以 `Content-Type: application/json` 提交 JSON 对象，单个请求体�
 一拍须交齐该版登记的每个话筒。整数零是实收，空值、布尔、浮点和字符串均拒绝。干声以精确整数持久保存。每条总线先把各入路与本席归属该节点的提示相加，再限幅至 `[-128,127]`。空汇入为零。后续节点使用上游限幅后的结果。
 
 `mode` 取 `normal` 或 `no_self`。`no_self` 从源头去除本席话筒在所有路径上的贡献。`cue` 是 `[-128,127]` 的整数，只送到本席在该拍冻结接线中指定的节点。`fixtures/workday.json` 演示同一返送接线把提示入口从外层改到内层之后如何影响普通返听。外层提示拍 A 得 40、B 得 87，内层提示拍 A 得 40、B 得 127。B 的差异来自内层在外层提示拍先限幅到 127，而内层提示拍在加上提示后再限幅。旧听单仍返回原拍的结果。
+
+## 单席分级试音
+
+未收场的场次可凭同拍同席已签收的正式听单开办一次试音（每场每席一次），按冻结接线求目标样值。每级步进不超过开办时约定的 `max_step`（正整数，样值单位），余量不足一级时直达目标。旧目标到达前可用 `/monitor_takeover` 改目标一次，新方案从席端最后实领值起算；起始值或接管时实领值已等于新目标时，该方案直接到达，已到达的方案没有新的步进可首办。
+
+| 对端与操作 | 请求字段 | 首次成功响应 |
+| --- | --- | --- |
+| 控台 `POST /monitor_trial` | `request_id`, `take_id`, `frame_id`, `seat`, `start_receipt_id`, `mode`, `cue`, `max_step` | HTTP 201，`trial_id`, `plan_id`, `target_sample` |
+| 控台 `POST /monitor_takeover` | `request_id`, `trial_id`, `mode`, `cue` | HTTP 200，`trial_id`, `plan_id`, `target_sample` |
+| 席端 `POST /trial_step` | `request_id`, `trial_id`, `plan_id` | HTTP 200，`step` |
+| 控台 `GET /monitor_trial/{trial_id}` | 路径中的试音号 | HTTP 200，`trial` |
+
+`step` 含 `trial_id`、`plan_id`、`sequence`、`sample`、`frame`；`sequence` 从 1 起按实际逐级交付排序，改目标前后沿用。`trial` 含 `trial_id`、`seat`、`start_receipt_id`、`frame`、`state`（`pending` / `running` / `complete`）和按实领序排列的 `steps`。`request_id` 由调用方提供，同一办理入口按原号识别重投：已办成的开办、改目标和步进复领当次结果，失答或重开后同号同参可续办，同号改参返回 409。
+
+### 控台与席端
+
+试音由两个各自落库的进程经 HTTP 交接。席端独立运行、单独保存已装方案与实领记录：
+
+```sh
+python3 -B -m seat.service --db seat.sqlite3 --port 8766
+python3 -B -m monitor.http_service --db rehearsal.sqlite3 --port 8765 --seat-port 8766 --seat-db seat.sqlite3
+```
+
+控台用 `--seat-port`（及可选 `--seat-host`）连接席端。给出 `--seat-db` 时，席端未运行会由控台按该库代为拉起并保持独立进程，已运行则直接接管；不给 `--seat-db` 时需自行按上一条命令启动席端。两端各自用原库重开即可继续：席端停机不影响控台已核记录，控台停机时席端仍能交付已装妥且仍有交付资格的方案。开办或改目标在席端装妥前返回 202（带 `trial_id`），连线恢复后可续办或核回。查单在控台待核时返回 202 并带当前已知的 `trial`，未知试音号返回 404。
+
+### 旧步截止口径（装妥口径）
+
+本服务选用并固定公布装妥口径：新方案在席端装妥的那一刻为旧步截止点。截止前旧方案的级仍可首办交付；若旧目标因此先到达，改目标首次办理返回 409 并保有原终态。截止后未交付的旧步返回 409，已交付的级可凭原 `request_id` 复领。
+
+### 保护与收场
+
+试音从开办到控台核齐终态及完整实领前，本场本席的 `/monitor_get` 新签发返回 409；另一席与 `/receipt_get/{receipt_id}` 照常。`/finish_take` 在终态或实领序列未核齐时返回 409；成功时在原响应外增加本场的 `trial`，固定每级的实领序、样值、所属方案和冻结拍出处。没有试音的结场件用原格式，已有结场件照原样复领。

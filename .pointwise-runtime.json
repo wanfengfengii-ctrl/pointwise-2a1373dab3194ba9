@@ -2,8 +2,8 @@
   "version": 1,
   "kind": "api",
   "setup": [],
-  "start": ["sh", "-c", "test \"$1\" = 127.0.0.1 && exec python3 -B -m monitor.http_service --db rehearsal.sqlite3 --port \"$2\"", "rehearsal", "${POINTWISE_HOST}", "${POINTWISE_PORT}"],
+  "start": ["sh", "-c", "test \"$1\" = 127.0.0.1 && exec python3 -B -m monitor.http_service --db rehearsal.sqlite3 --port \"$2\" --seat-port 8766 --seat-db rehearsal-seat.sqlite3", "rehearsal", "${POINTWISE_HOST}", "${POINTWISE_PORT}"],
   "readiness_path": "/routes",
   "verify": ["python3", "-B", "check_project.py"],
-  "demo": ["python3", "-B", "-m", "unittest", "tests.test_http.HttpWorkflowTest.test_sample_workday"]
+  "demo": ["python3", "-B", "-m", "unittest", "tests.test_http.HttpWorkflowTest.test_sample_workday", "tests.test_trial.TrialDrillTest.test_rehearsal_drill"]
 }

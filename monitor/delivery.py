@@ -8,6 +8,8 @@ from monitor.seats import resolve_monitor_seat
 from routing.storage import BusinessError, write_transaction
 from takes.freeze import get_frozen_frame_ref
 from takes.sessions import get_take
+from trial.console import guard_seat_available
+from trial.seat_client import SeatClient
 
 
 @dataclass(frozen=True)
@@ -15,7 +17,9 @@ class MonitorDelivery:
     receipt: Receipt
 
 
-def monitor_get(database: sqlite3.Connection, payload: dict) -> MonitorDelivery:
+def monitor_get(
+    database: sqlite3.Connection, payload: dict, seat_client: SeatClient | None = None,
+) -> MonitorDelivery:
     request = parse_monitor_request(payload)
     with write_transaction(database):
         get_take(database, request.take_id)
@@ -23,6 +27,7 @@ def monitor_get(database: sqlite3.Connection, payload: dict) -> MonitorDelivery:
         if frame is None:
             raise BusinessError('waiting', 'the frame has not been frozen')
         seat = resolve_monitor_seat(database, frame, request.seat)
+        guard_seat_available(database, seat_client, request.take_id, seat)
         rendered = render_monitor_sample(database, frame, seat, request.mode, request.cue)
         receipt = issue_receipt(
             database, rendered.frame, seat, request.mode.value, request.cue, rendered.sample,
